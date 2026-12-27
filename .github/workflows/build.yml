@@ -1,3 +1,4 @@
+
 name: Build SoloAI APK
 
 on:
@@ -25,40 +26,41 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Accept Android licenses and install SDK
+      - name: Install Android SDK
         run: |
           SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
           SDKMANAGER="$(find "$SDK" -type f -name sdkmanager | head -n 1)"
-
-          if [ -z "$SDKMANAGER" ]; then
-            echo "sdkmanager not found"
-            exit 1
-          fi
-
           yes | "$SDKMANAGER" --licenses || true
-
-          "$SDKMANAGER" \
-            "platform-tools" \
-            "platforms;android-35" \
-            "build-tools;35.0.0"
+          "$SDKMANAGER" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
       - name: Find Android project
         run: |
-          PROJECT_DIR="$(dirname "$(find source \
-            \( -name settings.gradle -o -name settings.gradle.kts \) \
-            -print -quit)")"
-
+          PROJECT_DIR="$(dirname "$(find source \( -name settings.gradle -o -name settings.gradle.kts \) -print -quit)")"
           if [ -z "$PROJECT_DIR" ]; then
             echo "Android project not found"
             exit 1
           fi
-
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
       - name: Build APK
         run: |
+          cat > "$RUNNER_TEMP/jvm-fix.gradle" <<'EOF'
+          allprojects {
+              tasks.withType(org.gradle.api.tasks.compile.JavaCompile).configureEach {
+                  sourceCompatibility = '17'
+                  targetCompatibility = '17'
+              }
+              afterEvaluate {
+                  tasks.matching {
+                      it.name.endsWith('Kotlin') && it.hasProperty('kotlinOptions')
+                  }.configureEach {
+                      kotlinOptions.jvmTarget = '17'
+                  }
+              }
+          }
+          EOF
           cd "$PROJECT_DIR"
-          gradle assembleDebug
+          gradle -I "$RUNNER_TEMP/jvm-fix.gradle" assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
